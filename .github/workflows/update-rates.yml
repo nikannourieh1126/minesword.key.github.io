@@ -2,7 +2,7 @@ name: Update FX Rates
 
 on:
   schedule:
-    - cron: '0 * * * *'   # هر ساعت (محدودیت بسته‌ی Nerkh را چک کن)
+    - cron: '0 * * * *'   # every hour
   workflow_dispatch:
 
 permissions:
@@ -14,22 +14,36 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Fetch prices from Nerkh
+      - name: Fetch prices from Nerkh (all, falling back to currency)
         env:
           NERKH_API_KEY: ${{ secrets.NERKH_API_KEY }}
         run: |
-          HTTP_CODE=$(curl -sS -w "%{http_code}" -o response.json "https://api.nerkh.io/v1/prices/json/all?x-api-key=$NERKH_API_KEY")
-          echo "HTTP status: $HTTP_CODE"
-          if [ "$HTTP_CODE" != "200" ]; then echo "::error::Nerkh responded $HTTP_CODE"; head -c 500 response.json; exit 1; fi
-          echo "----- response (first 3000 chars) -----"; head -c 3000 response.json; echo
+          mkdir -p debug; : > debug/nerkh.txt; OK=0
+          for EP in all currency; do
+            CODE=$(curl -sS -w "%{http_code}" -o response.json "https://api.nerkh.io/v1/prices/json/$EP?x-api-key=$NERKH_API_KEY" || echo "curl-failed")
+            echo "== $EP -> HTTP $CODE" | tee -a debug/nerkh.txt
+            head -c 3000 response.json >> debug/nerkh.txt 2>/dev/null; echo >> debug/nerkh.txt
+            if [ "$CODE" = "200" ]; then OK=1; break; fi
+          done
+          echo "ok=$OK" >> "$GITHUB_ENV"
 
-      - name: Build rates.json
-        run: python3 scripts/update_rates.py response.json rates.json
-
-      - name: Commit and push if changed
+      - name: Save debug info
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add debug/nerkh.txt
+          git diff --staged --quiet || (git commit -m "debug: nerkh response" && git push)
+
+      - name: Build rates.json
+        if: env.ok == '1'
+        run: python3 scripts/update_rates.py response.json rates.json
+
+      - name: Commit and push if changed
+        if: env.ok == '1'
+        run: |
           git add rates.json
-          git diff --staged --quiet || git commit -m "Update rates"
-          git push
+          git diff --staged --quiet || (git commit -m "Update rates" && git pull --rebase -q && git push)
+
+      - name: Fail if Nerkh failed
+        if: env.ok != '1'
+        run: echo "::error::Nerkh request failed - see debug/nerkh.txt"; exit 1
