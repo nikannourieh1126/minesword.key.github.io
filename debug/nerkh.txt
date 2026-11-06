@@ -1,0 +1,4 @@
+== all -> HTTP 403
+{"error":"Token is deactivated"}
+== currency -> HTTP 403
+{"error":"Token is deactivated"}
