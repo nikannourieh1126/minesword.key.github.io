@@ -27,21 +27,16 @@ jobs:
           done
           echo "ok=$OK" >> "$GITHUB_ENV"
 
-      - name: Save debug info
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add debug/nerkh.txt
-          git diff --staged --quiet || (git commit -m "debug: nerkh response" && git push)
-
       - name: Build rates.json
         if: env.ok == '1'
         run: python3 scripts/update_rates.py response.json rates.json
 
       - name: Commit and push if changed
-        if: env.ok == '1'
+        if: always()
         run: |
-          git add rates.json
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add rates.json debug
           git diff --staged --quiet || (git commit -m "Update rates" && git pull --rebase -q && git push)
 
       - name: Fail if Nerkh failed
